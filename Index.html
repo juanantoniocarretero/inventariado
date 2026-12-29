@@ -1,176 +1,213 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <title>Gestor de Conexiones MobaXterm</title>
-    <style>
-        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f9f9f9; }
-        .filtros-container { background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; display: flex; gap: 15px; flex-wrap: wrap; }
-        .filtro-grupo { display: flex; flex-direction: column; }
-        .filtro-grupo label { font-size: 12px; font-weight: bold; margin-bottom: 5px; color: #333; }
-        .filtro-grupo select, .filtro-grupo input { padding: 6px; font-size: 14px; min-width: 150px; border: 1px solid #ccc; border-radius: 4px; }
-        table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
-        th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
-        th { background-color: #0078D7; color: white; }
-        .btn-conectar { background-color: #28a745; color: white; padding: 6px 12px; text-decoration: none; border-radius: 4px; display: inline-block; font-weight: bold; }
-        .btn-conectar:hover { background-color: #218838; }
-    </style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ops Moba Portal</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+    .toolbar input, .toolbar select, .toolbar button { padding: 0.5rem 0.75rem; }
+    .help { background: #f4f6f8; border-left: 4px solid #2563eb; padding: 0.75rem 1rem; margin-bottom: 1rem; font-size: 0.92rem; }
+    .card { border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; margin-bottom: 0.75rem; }
+    .card h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
+    .card p { margin: 0.25rem 0; color: #4b5563; }
+    .error { color: #b91c1c; font-weight: 600; }
+  </style>
 </head>
 <body>
+  <h1>Conexiones MobaXterm</h1>
 
-    <h2>Panel de Conexiones a Servidores</h2>
-    
-    <!-- Contenedor de Filtros -->
-    <div class="filtros-container">
-        <div class="filtro-grupo">
-            <label for="filtroMaquina">Máquina:</label>
-            <input type="text" id="filtroMaquina" placeholder="Filtrar máquina..." oninput="eventoFiltroConRetardo()">
-        </div>
-        <div class="filtro-grupo">
-            <label for="filtroAplicacion">Aplicación:</label>
-            <input type="text" id="filtroAplicacion" placeholder="Filtrar aplicación..." oninput="eventoFiltroConRetardo()">
-        </div>
-        <div class="filtro-grupo">
-            <label for="filtroEntorno">Entorno:</label>
-            <select id="filtroEntorno" onchange="filtrarTabla()">
-                <option value="">-- Todos --</option>
-            </select>
-        </div>
-        <div class="filtro-grupo">
-            <label for="filtroEmpresa">Empresa:</label>
-            <select id="filtroEmpresa" onchange="filtrarTabla()">
-                <option value="">-- Todas --</option>
-            </select>
-        </div>
-    </div>
+  <div class="help">
+    <strong>Requisito previo:</strong> El botón <em>Conectar</em> usa el protocolo <code>ops-moba://</code>.
+    Si es la primera vez en este equipo o no abre, descarga el paquete de instalación desde
+    <a id="installerLink" href="../releases/latest" target="_blank" rel="noopener">Releases</a>.
+  </div>
 
-    <!-- Tabla -->
-    <table id="tablaServidores">
-        <thead>
-            <tr>
-                <th>MÁQUINA</th>
-                <th>APLICACIÓN</th>
-                <th>ENTORNO</th>
-                <th>EMPRESA</th>
-                <th>CONECTAR</th>
-            </tr>
-        </thead>
-        <tbody id="cuerpoTabla">
-            <!-- Datos dinámicos -->
-        </tbody>
-    </table>
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Buscar por nombre, IP, ID o responsable..." />
+    <select id="env">
+      <option value="">Todos los entornos</option>
+      <option value="prod">prod</option>
+      <option value="pre">pre</option>
+      <option value="qa">qa</option>
+    </select>
+    <button id="selectAllVisible" type="button">Seleccionar visibles</button>
+    <button id="clearSelection" type="button" disabled>Limpiar</button>
+    <button id="connectAction" type="button" disabled>Conectar</button>
+    <button id="copyShareUrl" type="button">Copiar enlace</button>
+  </div>
 
-    <script>
-        const usuarioSalto = "admin_salto";
-        const ipSalto = "192.168.100.10";
-        const usuarioDestino = "usuario";
+  <div id="list">Cargando catálogo...</div>
 
-        let todosLosServidores = [];
-        let temporizador = null;
+  <script>
+    const CATALOG_URL = "./catalog.json";
+    const MAX_BATCH = 5;
+    let servers = [];
+    const selectedIds = new Set();
 
-        async function cargarDatos() {
-            try {
-                // Las peticiones a emp1.json y emp2.json se ven en verde (200 OK) correctamente
-                const [resEmp1, resEmp2] = await Promise.all([
-                    fetch('data/emp1.json'),
-                    fetch('data/emp2.json')
-                ]);
+    const $q = document.getElementById("q");
+    const $env = document.getElementById("env");
+    const $list = document.getElementById("list");
+    const $selectAllVisible = document.getElementById("selectAllVisible");
+    const $clearSelection = document.getElementById("clearSelection");
+    const $connectAction = document.getElementById("connectAction");
+    const $copyShareUrl = document.getElementById("copyShareUrl");
 
-                const datosEmp1 = await resEmp1.json();
-                const datosEmp2 = await resEmp2.json();
+    function escapeHtml(val) {
+      return String(val ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+    }
 
-                todosLosServidores = [...datosEmp1, ...datosEmp2];
-                
-                poblarSelects(todosLosServidores);
-                renderizarTabla(todosLosServidores);
+    function syncUrlFromFilters() {
+      const params = new URLSearchParams(window.location.search);
+      const qVal = $q.value.trim();
+      const envVal = $env.value;
 
-            } catch (error) {
-                console.error("Error al cargar los datos:", error);
-            }
-        }
+      if (qVal) params.set("q", qVal);
+      else params.delete("q");
 
-        function poblarSelects(datos) {
-            const entornos = [...new Set(datos.map(item => item.entorno))].sort();
-            const empresas = [...new Set(datos.map(item => item.empresa))].sort();
+      if (envVal) params.set("env", envVal);
+      else params.delete("env");
 
-            const selectEntorno = document.getElementById('filtroEntorno');
-            const selectEmpresa = document.getElementById('filtroEmpresa');
+      const nextQuery = params.toString();
+      const nextUrl = nextQuery ? `${window.location.pathname}?${nextQuery}` : window.location.pathname;
+      window.history.replaceState({}, "", nextUrl);
+    }
 
-            entornos.forEach(e => {
-                let opt = document.createElement('option');
-                opt.value = e;
-                opt.textContent = e;
-                selectEntorno.appendChild(opt);
-            });
+    function applyFiltersFromUrl() {
+      const params = new URLSearchParams(window.location.search);
+      $q.value = params.get("q") || "";
+      const envParam = params.get("env") || "";
+      const hasOption = [...$env.options].some((o) => o.value === envParam);
+      $env.value = hasOption ? envParam : "";
+    }
 
-            empresas.forEach(emp => {
-                let opt = document.createElement('option');
-                opt.value = emp;
-                opt.textContent = emp;
-                selectEmpresa.appendChild(opt);
-            });
-        }
+    function getFiltered() {
+      const term = $q.value.trim().toLowerCase();
+      const env = $env.value;
 
-        function renderizarTabla(datos) {
-            const tbody = document.getElementById('cuerpoTabla');
-            tbody.innerHTML = "";
+      return servers.filter((s) => {
+        if (env && s.env !== env) return false;
+        if (!term) return true;
+        return [s.id, s.name, s.ip, s.owner, s.notes, s.env]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(term));
+      });
+    }
 
-            if (datos.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: #777;">No se encontraron resultados.</td></tr>`;
-                return;
-            }
+    function getTargets() {
+      if (selectedIds.size > 0) {
+        return servers.filter((s) => selectedIds.has(s.id));
+      }
+      return getFiltered();
+    }
 
-            let filasHTML = "";
-            datos.forEach(item => {
-                let urlMoba = "";
+    function updateToolbar(visibleItems) {
+      const targets = getTargets();
+      $selectAllVisible.disabled = visibleItems.length === 0;
+      $clearSelection.disabled = selectedIds.size === 0;
+      $connectAction.disabled = targets.length === 0;
 
-                if (item.empresa === "EMP2") {
-                    let comandoSSH = `ssh ${usuarioDestino}@${item.maquina} -o ProxyCommand="ssh -W %h:%p ${usuarioSalto}@${ipSalto}"`;
-                    urlMoba = `moba://${encodeURIComponent(comandoSSH)}`;
-                } else {
-                    urlMoba = `moba://${usuarioDestino}@${item.maquina}`;
-                }
+      $connectAction.textContent = selectedIds.size > 0
+        ? `Conectar seleccionadas (${selectedIds.size})`
+        : `Conectar visibles (${visibleItems.length})`;
+    }
 
-                filasHTML += `
-                    <tr>
-                        <td>${item.maquina}</td>
-                        <td>${item.aplicacion}</td>
-                        <td>${item.entorno}</td>
-                        <td>${item.empresa}</td>
-                        <td><a href="${urlMoba}" class="btn-conectar">CONECTAR</a></td>
-                    </tr>
-                `;
-            });
-            tbody.innerHTML = filasHTML;
-        }
+    function render() {
+      const items = getFiltered();
+      updateToolbar(items);
 
-        // Función con retardo (Debounce) para evitar saturar el WebSocket de Live Server al escribir
-        function eventoFiltroConRetardo() {
-            clearTimeout(temporizador);
-            temporizador = setTimeout(() => {
-                filtrarTabla();
-            }, 300); // Espera 300 milisegundos tras dejar de escribir para filtrar
-        }
+      if (!items.length) {
+        $list.innerHTML = "<p>No hay máquinas que coincidan con el filtro.</p>";
+        return;
+      }
 
-        function filtrarTabla() {
-            const maquina = document.getElementById('filtroMaquina').value.toLowerCase().trim();
-            const aplicacion = document.getElementById('filtroAplicacion').value.toLowerCase().trim();
-            const entorno = document.getElementById('filtroEntorno').value;
-            const empresa = document.getElementById('filtroEmpresa').value;
+      $list.innerHTML = items.map((s) => {
+        const idEsc = escapeHtml(s.id);
+        const checked = selectedIds.has(s.id) ? "checked" : "";
+        return `
+          <article class="card">
+            <label>
+              <input type="checkbox" class="srv-check" data-id="${idEsc}" ${checked} />
+              <strong>${escapeHtml(s.name)}</strong> <small>(${escapeHtml(s.env)})</small>
+            </label>
+            <p>ID: ${idEsc} · IP: ${escapeHtml(s.ip)} · Responsable: ${escapeHtml(s.owner)}</p>
+            <p>${escapeHtml(s.notes || "")}</p>
+            <a href="ops-moba://connect?id=${encodeURIComponent(s.id)}">Conectar</a>
+          </article>
+        `;
+      }).join("");
+    }
 
-            const filtrados = todosLosServidores.filter(item => {
-                const matchMaquina = item.maquina.toLowerCase().includes(maquina);
-                const matchApp = item.aplicacion.toLowerCase().includes(aplicacion);
-                const matchEntorno = (entorno === "" || item.entorno === entorno);
-                const matchEmpresa = (empresa === "" || item.empresa === empresa);
+    function launchBatch(items) {
+      if (!items.length) return;
+      if (items.length > MAX_BATCH) {
+        const ok = confirm(`Vas a lanzar ${items.length} sesiones de MobaXterm. ¿Continuar?`);
+        if (!ok) return;
+      }
+      items.forEach((s, i) => {
+        setTimeout(() => {
+          window.location.href = `ops-moba://connect?id=${encodeURIComponent(s.id)}`;
+        }, i * 350);
+      });
+    }
 
-                return matchMaquina && matchApp && matchEntorno && matchEmpresa;
-            });
+    $list.addEventListener("change", (e) => {
+      if (!e.target.classList.contains("srv-check")) return;
+      const id = e.target.dataset.id;
+      if (e.target.checked) selectedIds.add(id);
+      else selectedIds.delete(id);
+      updateToolbar(getFiltered());
+    });
 
-            renderizarTabla(filtrados);
-        }
+    $selectAllVisible.addEventListener("click", () => {
+      getFiltered().forEach((s) => selectedIds.add(s.id));
+      render();
+    });
 
-        window.onload = cargarDatos;
-    </script>
+    $clearSelection.addEventListener("click", () => {
+      selectedIds.clear();
+      render();
+    });
+
+    $connectAction.addEventListener("click", () => {
+      launchBatch(getTargets());
+    });
+
+    $copyShareUrl.addEventListener("click", async () => {
+      syncUrlFromFilters();
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        $copyShareUrl.textContent = "Enlace copiado";
+        setTimeout(() => { $copyShareUrl.textContent = "Copiar enlace"; }, 1500);
+      } catch {
+        prompt("Copia este enlace:", window.location.href);
+      }
+    });
+
+    $q.addEventListener("input", () => { syncUrlFromFilters(); render(); });
+    $env.addEventListener("change", () => { syncUrlFromFilters(); render(); });
+    window.addEventListener("popstate", () => { applyFiltersFromUrl(); render(); });
+
+    applyFiltersFromUrl();
+
+    fetch(CATALOG_URL, { cache: "no-store" })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((data) => {
+        servers = Array.isArray(data.servers) ? data.servers : [];
+        render();
+      })
+      .catch((err) => {
+        $list.innerHTML = `<p class="error">No se pudo cargar catalog.json (${escapeHtml(err.message)}).</p>`;
+      });
+  </script>
 </body>
 </html>
