@@ -1,0 +1,13 @@
+{
+  "servers": [
+    {
+      "id": "srv-01",
+      "name": "ERP App 01",
+      "env": "prod",
+      "ip": "10.20.1.15",
+      "owner": "Plataforma",
+      "notes": "Reiniciar servicio en ventana nocturna.",
+      "mobaxterm_bookmark": "ERP_PROD_01"
+    }
+  ]
+}

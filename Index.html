@@ -2,84 +2,91 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gestor de Conexiones MobaXterm</title>
-    <style>
-        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f9f9f9; }
-        .filtros-container { background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; display: flex; gap: 15px; flex-wrap: wrap; }
-        .filtro-grupo { display: flex; flex-direction: column; }
-        .filtro-grupo label { font-size: 12px; font-weight: bold; margin-bottom: 5px; color: #333; }
-        .filtro-grupo select, .filtro-grupo input { padding: 6px; font-size: 14px; min-width: 150px; border: 1px solid #ccc; border-radius: 4px; }
-        table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
-        th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
-        th { background-color: #0078D7; color: white; }
-        .btn-conectar { background-color: #28a745; color: white; padding: 6px 12px; text-decoration: none; border-radius: 4px; display: inline-block; font-weight: bold; }
-        .btn-conectar:hover { background-color: #218838; }
-    </style>
+    <!-- Google Fonts para una tipografía más moderna -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome para iconos limpios -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Archivo CSS externo -->
+    <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
-    <h2>Panel de Conexiones a Servidores</h2>
-    
-    <!-- Contenedor de Filtros -->
-    <div class="filtros-container">
-        <div class="filtro-grupo">
-            <label for="filtroMaquina">Máquina:</label>
-            <input type="text" id="filtroMaquina" placeholder="Filtrar máquina..." oninput="eventoFiltroConRetardo()">
+    <div class="dashboard-container">
+        <header>
+            <h2><i class="fa-solid fa-server"></i> Panel de Conexiones a Servidores</h2>
+        </header>
+        
+        <div class="filtros-container">
+            <div class="filtro-grupo">
+                <label for="filtroMaquina">Máquina</label>
+                <input type="text" id="filtroMaquina" placeholder="Buscar máquina..." oninput="filtrarTabla()">
+            </div>
+            <div class="filtro-grupo">
+                <label for="filtroAplicacion">Aplicación</label>
+                <input type="text" id="filtroAplicacion" placeholder="Buscar aplicación..." oninput="filtrarTabla()">
+            </div>
+            <div class="filtro-grupo">
+                <label for="filtroEntorno">Entorno</label>
+                <select id="filtroEntorno" onchange="filtrarTabla()">
+                    <option value="">-- Todos los entornos --</option>
+                </select>
+            </div>
+            <div class="filtro-grupo">
+                <label for="filtroEmpresa">Empresa</label>
+                <select id="filtroEmpresa" onchange="filtrarTabla()">
+                    <option value="">-- Todas las empresas --</option>
+                </select>
+            </div>
         </div>
-        <div class="filtro-grupo">
-            <label for="filtroAplicacion">Aplicación:</label>
-            <input type="text" id="filtroAplicacion" placeholder="Filtrar aplicación..." oninput="eventoFiltroConRetardo()">
-        </div>
-        <div class="filtro-grupo">
-            <label for="filtroEntorno">Entorno:</label>
-            <select id="filtroEntorno" onchange="filtrarTabla()">
-                <option value="">-- Todos --</option>
-            </select>
-        </div>
-        <div class="filtro-grupo">
-            <label for="filtroEmpresa">Empresa:</label>
-            <select id="filtroEmpresa" onchange="filtrarTabla()">
-                <option value="">-- Todas --</option>
-            </select>
+
+        <div class="table-container">
+            <table id="tablaServidores">
+                <thead>
+                    <tr>
+                        <th>Máquina</th>
+                        <th>Aplicación</th>
+                        <th>Descripción</th>
+                        <th>Entorno</th>
+                        <th>Empresa</th>
+                        <th>Acción</th>
+                    </tr>
+                </thead>
+                <tbody id="cuerpoTabla">
+                    <!-- Datos dinámicos -->
+                </tbody>
+            </table>
         </div>
     </div>
 
-    <!-- Tabla -->
-    <table id="tablaServidores">
-        <thead>
-            <tr>
-                <th>MÁQUINA</th>
-                <th>APLICACIÓN</th>
-                <th>ENTORNO</th>
-                <th>EMPRESA</th>
-                <th>CONECTAR</th>
-            </tr>
-        </thead>
-        <tbody id="cuerpoTabla">
-            <!-- Datos dinámicos -->
-        </tbody>
-    </table>
-
     <script>
-        const usuarioSalto = "admin_salto";
-        const ipSalto = "192.168.100.10";
-        const usuarioDestino = "usuario";
+        // --- CONFIGURACIÓN DE ACCESOS ---
+        const usuarioSalto = "infra";
+        const ipSalto = "10.189.3.4";
+        
+        // Usuario para máquinas directas
+        const usuarioDirecto = "jantonio.carretero.ext";
+        
+        // Usuario para máquinas que pasan por el servidor de salto
+        const usuarioConSalto = "infra";
 
         let todosLosServidores = [];
-        let temporizador = null;
 
         async function cargarDatos() {
             try {
-                // Las peticiones a emp1.json y emp2.json se ven en verde (200 OK) correctamente
-                const [resEmp1, resEmp2] = await Promise.all([
-                    fetch('data/emp1.json'),
-                    fetch('data/emp2.json')
+                const [resDirectas, resSalto] = await Promise.all([
+                    fetch('data/emp1.json'), // <--- Archivo de conexiones directas[cite: 3]
+                    fetch('data/emp2.json')  // <--- Archivo de conexiones con salto[cite: 3]
                 ]);
 
-                const datosEmp1 = await resEmp1.json();
-                const datosEmp2 = await resEmp2.json();
+                const datosDirectas = await resDirectas.json();
+                const datosSalto = await resSalto.json();
 
-                todosLosServidores = [...datosEmp1, ...datosEmp2];
+                const servidoresDirectos = datosDirectas.map(item => ({ ...item, usaSalto: false }));
+                const servidoresConSalto = datosSalto.map(item => ({ ...item, usaSalto: true }));
+
+                todosLosServidores = [...servidoresDirectos, ...servidoresConSalto];
                 
                 poblarSelects(todosLosServidores);
                 renderizarTabla(todosLosServidores);
@@ -116,40 +123,65 @@
             tbody.innerHTML = "";
 
             if (datos.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: #777;">No se encontraron resultados.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="6" class="mensaje-vacio">No se encontraron resultados.</td></tr>`;
                 return;
             }
 
-            let filasHTML = "";
             datos.forEach(item => {
-                let urlMoba = "";
+                const fila = document.createElement('tr');
 
-                if (item.empresa === "EMP2") {
-                    let comandoSSH = `ssh ${usuarioDestino}@${item.maquina} -o ProxyCommand="ssh -W %h:%p ${usuarioSalto}@${ipSalto}"`;
-                    urlMoba = `moba://${encodeURIComponent(comandoSSH)}`;
-                } else {
-                    urlMoba = `moba://${usuarioDestino}@${item.maquina}`;
-                }
-
-                filasHTML += `
-                    <tr>
-                        <td>${item.maquina}</td>
-                        <td>${item.aplicacion}</td>
-                        <td>${item.entorno}</td>
-                        <td>${item.empresa}</td>
-                        <td><a href="${urlMoba}" class="btn-conectar">CONECTAR</a></td>
-                    </tr>
+                fila.innerHTML = `
+                    <td><strong>${item.maquina}</strong></td>
+                    <td>${item.aplicacion}</td>
+                    <td class="col-descripcion">${item.descripcion || '-'}</td>
+                    <td><span class="badge">${item.entorno}</span></td>
+                    <td>${item.empresa}</td>
+                    <td></td>
                 `;
-            });
-            tbody.innerHTML = filasHTML;
-        }
 
-        // Función con retardo (Debounce) para evitar saturar el WebSocket de Live Server al escribir
-        function eventoFiltroConRetardo() {
-            clearTimeout(temporizador);
-            temporizador = setTimeout(() => {
-                filtrarTabla();
-            }, 300); // Espera 300 milisegundos tras dejar de escribir para filtrar
+                const tdBoton = fila.querySelector('td:last-child');
+                const btn = document.createElement('button');
+                btn.innerHTML = `<i class="fa-solid fa-terminal"></i> Conectar`;
+                btn.className = "btn-conectar";
+
+                btn.onclick = function() {
+                    let user = item.usaSalto ? usuarioConSalto : usuarioDirecto;
+                    let host = item.maquina;
+                    let sesionName = `${item.aplicacion}_${item.maquina}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+
+                    // Generamos la estructura de sesión nativa de MobaXterm
+                    let contenidoSesion = `[Bookmarks]\n`;
+                    contenidoSesion += `subfolder=\n`;
+                    contenidoSesion += `[Session0]\n`;
+                    contenidoSesion += `ImgIndex=1\n`;
+                    contenidoSesion += `Name=${sesionName}\n`;
+                    contenidoSesion += `Protocol=ssh\n`;
+                    contenidoSesion += `Server=${host}\n`;
+                    contenidoSesion += `Port=22\n`;
+                    contenidoSesion += `Username=${user}\n`;
+
+                    if (item.usaSalto) {
+                        // Parámetros específicos para el servidor de salto
+                        contenidoSesion += `SSH-JumpHost=${ipSalto}\n`;
+                        contenidoSesion += `SSH-JumpPort=22\n`;
+                        contenidoSesion += `SSH-JumpUser=${usuarioSalto}\n`;
+                    }
+
+                    // Descarga automática del archivo .mxtsessions para abrirlo con MobaXterm
+                    let blob = new Blob([contenidoSesion], { type: 'text/plain;charset=utf-8' });
+                    let url = URL.createObjectURL(blob);
+                    let a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${sesionName}.mxtsessions`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                };
+
+                tdBoton.appendChild(btn);
+                tbody.appendChild(fila);
+            });
         }
 
         function filtrarTabla() {
